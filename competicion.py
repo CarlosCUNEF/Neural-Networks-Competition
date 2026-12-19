@@ -150,8 +150,10 @@ class MLP(nn.Module):
         if pre is not None:
             d_in = pre.d_out
         dims = [d_in] + list(ocultas)
+        acts = act if isinstance(act, (list, tuple)) else [act] * len(ocultas)
+        assert len(acts) >= len(ocultas)
         self.capas = nn.ModuleList(
-            CapaFC(dims[i], dims[i + 1], act, bn, residual, dropout, lrn,
+            CapaFC(dims[i], dims[i + 1], acts[i], bn, residual, dropout, lrn,
                    residual_proy, lrn_alpha)
             for i in range(len(ocultas)))
         self.salida = nn.Linear(dims[-1], d_out)
@@ -768,6 +770,55 @@ RONDAS = {
         "1024-128-128-128": {"giro": 7, "zoom": 0.10, "ocultas": [1024, 128, 128, 128]},
         "512-256-256-256": {"giro": 7, "zoom": 0.10, "ocultas": [512, 256, 256, 256]},
     },
+    # ronda L: una sola red. Activación distinta por capa y espejo con poca probabilidad
+    "L": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "relu,relu,sigmoid,sigmoid": {"giro": 7, "zoom": 0.10, "act": ["relu", "relu", "sigmoid", "sigmoid"]},
+        "sigmoid,sigmoid,relu,relu": {"giro": 7, "zoom": 0.10, "act": ["sigmoid", "sigmoid", "relu", "relu"]},
+        "relu,sigmoid,sigmoid,sigmoid": {"giro": 7, "zoom": 0.10, "act": ["relu", "sigmoid", "sigmoid", "sigmoid"]},
+        "sigmoid,sigmoid,sigmoid,relu": {"giro": 7, "zoom": 0.10, "act": ["sigmoid", "sigmoid", "sigmoid", "relu"]},
+        "tanh,tanh,sigmoid,sigmoid": {"giro": 7, "zoom": 0.10, "act": ["tanh", "tanh", "sigmoid", "sigmoid"]},
+        "espejo0.05": {"giro": 7, "zoom": 0.10, "espejo": 0.05},
+        "256x4_espejo0.05": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "espejo": 0.05},
+        "256x4_espejo0.1": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "espejo": 0.1},
+        "256x4_espejo0.2_300ep": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "espejo": 0.2,
+                                  "epocas": 300, "hitos": [150, 240]},
+    },
+    # ronda M: plan B por si no se permiten conexiones residuales (todas sin residuales)
+    "M": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "nr_128x4_lr0.01": {"giro": 7, "zoom": 0.10, "residual": False},
+        "nr_128x4_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1},
+        "nr_128x4_lr0.05": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.05},
+        "nr_128x4_lr0.1_cal5_cosine": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "calentamiento": 5, "scheduler": "cosine"},
+        "nr_128x4_relu_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "act": "relu"},
+        "nr_128x4_relu_lr0.01": {"giro": 7, "zoom": 0.10, "residual": False, "act": "relu"},
+        "nr_256x3_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [256] * 3},
+        "nr_256x2_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [256] * 2},
+        "nr_512x2_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [512] * 2},
+        "nr_512x1_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [512]},
+        "nr_1024x1_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [1024]},
+        "nr_512x2_lr0.01": {"giro": 7, "zoom": 0.10, "residual": False, "ocultas": [512] * 2},
+        "nr_256x2_relu_lr0.1": {"giro": 7, "zoom": 0.10, "residual": False, "lr": 0.1, "ocultas": [256] * 2, "act": "relu"},
+    },
+    # ronda N: más profundidad y entrenamientos mucho más largos (bajadas del lr al 50 % y al 80 %)
+    "N": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "128x8": {"giro": 7, "zoom": 0.10, "ocultas": [128] * 8},
+        "128x12": {"giro": 7, "zoom": 0.10, "ocultas": [128] * 12},
+        "256x8": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 8},
+        "400ep": {"giro": 7, "zoom": 0.10, "epocas": 400, "hitos": [200, 320]},
+        "600ep": {"giro": 7, "zoom": 0.10, "epocas": 600, "hitos": [300, 480]},
+        "128x8_400ep": {"giro": 7, "zoom": 0.10, "ocultas": [128] * 8, "epocas": 400, "hitos": [200, 320]},
+        "256x4_600ep": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "epocas": 600, "hitos": [300, 480]},
+        "600ep_giro10_zoom15": {"giro": 10, "zoom": 0.15, "epocas": 600, "hitos": [300, 480]},
+    },
+    # confirmación del espejo suave con 5 semillas por pliegue
+    "O_semillas": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "espejo0.05": {"giro": 7, "zoom": 0.10, "espejo": 0.05},
+        "256x4_espejo0.05": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "espejo": 0.05},
+    },
     # media de varias redes: 5 semillas en cada pliegue con la augmentation nueva
     "I_semillas": {
         "base": {"giro": 7, "zoom": 0.10},
@@ -893,6 +944,62 @@ def predecir(rutas_modelos, ruta_X_test, grupo, carpeta_salida="."):
     return ruta, P
 
 
+# ---------------------------------------------------------------------------
+# Entrega en Codabench: el modelo en ONNX (preprocesado y softmax dentro)
+# ---------------------------------------------------------------------------
+
+class ModeloEntrega(nn.Module):
+    """Recibe los píxeles tal como vienen (n x 5600, 0-255) y devuelve
+    n x 40 probabilidades. El /255 y el softmax van dentro del modelo."""
+
+    def __init__(self, modelo):
+        super().__init__()
+        self.modelo = modelo
+
+    def forward(self, x):
+        x = x.float() / 255.0                      # mismo preprocesado que al entrenar
+        p = F.softmax(self.modelo(x), dim=1)
+        p = p.clamp_min(1e-7)                       # nunca probabilidad 0 (M2 infinita)
+        return p / p.sum(dim=1, keepdim=True)       # cada fila suma 1
+
+
+def exportar_onnx(ruta_pt, ruta_onnx="modelo.onnx"):
+    """Carga un modelo guardado con --final y lo exporta a ONNX."""
+    entrega = ModeloEntrega(cargar_modelo(ruta_pt)).eval()
+    ejemplo = torch.zeros(2, ALTO * ANCHO, dtype=torch.float32)
+    torch.onnx.export(entrega, (ejemplo,), ruta_onnx, input_names=["X"], output_names=["probabilidades"],
+                      dynamic_axes={"X": {0: "n"}, "probabilidades": {0: "n"}}, dynamo=False)
+    return ruta_onnx
+
+
+def comprobar_onnx(ruta_onnx, carpeta_datos, ruta_pt=None):
+    """Ejecuta el ONNX con onnxruntime sobre X_train, como haría la plataforma:
+    comprueba el formato de salida, calcula M1 y M2 y, si se da el .pt,
+    compara con PyTorch."""
+    import onnxruntime as ort
+    X = np.load(os.path.join(carpeta_datos, "X_train.npz"))["X"].astype(np.float32)
+    Y = np.load(os.path.join(carpeta_datos, "Y_train.npz"))["Y"]
+    ses = ort.InferenceSession(ruta_onnx, providers=["CPUExecutionProvider"])
+    P = ses.run(None, {ses.get_inputs()[0].name: X})[0]
+    assert P.shape == (len(X), K), P.shape
+    assert np.all(P > 0) and np.all(P <= 1) and np.allclose(P.sum(1), 1, atol=1e-5)
+    m = evaluar_probs(torch.tensor(P), torch.tensor(Y))
+    if ruta_pt:
+        ref = ModeloEntrega(cargar_modelo(ruta_pt)).eval()(torch.tensor(X)).detach().numpy()
+        m["dif_max_con_pytorch"] = float(np.abs(ref - P).max())
+    return m
+
+
+def empaquetar_zip(ruta_onnx, ruta_zip="entrega.zip"):
+    """ZIP con un único archivo llamado modelo.onnx, sin carpetas."""
+    import zipfile
+    with zipfile.ZipFile(ruta_zip, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(ruta_onnx, arcname="modelo.onnx")
+    with zipfile.ZipFile(ruta_zip) as z:
+        assert z.namelist() == ["modelo.onnx"], z.namelist()
+    return ruta_zip
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--datos", default=".")
@@ -908,6 +1015,7 @@ if __name__ == "__main__":
     ap.add_argument("--predecir", nargs="*", help="rutas de los .pt a promediar")
     ap.add_argument("--X_test", default="X_test.npz")
     ap.add_argument("--grupo", default="N")
+    ap.add_argument("--onnx", help="ruta del .pt a exportar a modelo.onnx (y entrega.zip)")
     a = ap.parse_args()
     semillas = [int(x) for x in a.semillas.split(",")]
     if a.test_interno:
@@ -918,6 +1026,10 @@ if __name__ == "__main__":
     if a.predecir:
         ruta, P = predecir(a.predecir, a.X_test, a.grupo)
         print("guardado", ruta, P.shape)
+    if a.onnx:
+        ruta = exportar_onnx(a.onnx, "modelo.onnx")
+        print("comprobación con onnxruntime sobre X_train:", comprobar_onnx(ruta, a.datos, a.onnx))
+        print("zip para Codabench:", empaquetar_zip(ruta, "entrega.zip"))
     if a.ronda:
         ejecutar_ronda(a.ronda, a.protocolos.split(","), a.datos, a.resultados, a.procesos)
     if a.resumen:
