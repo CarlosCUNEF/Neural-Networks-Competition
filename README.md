@@ -7,6 +7,11 @@ Métricas de la competición, calculadas sobre las probabilidades:
 - **M1** = 0,7 · accuracy + 0,3 · top-3 accuracy (más alta, mejor).
 - **M2** = log-verosimilitud negativa, NLL (más baja, mejor).
 
+## Reglas (versión del 19-dic-2026)
+
+- Solo MLP. Están prohibidos las redes convolucionales, los transformers, las LSTM, los modelos preentrenados y los **ensembles** (combinar varios modelos).
+- La entrega es en **Codabench**: un ZIP que contiene solo `modelo.onnx`. El ONNX recibe los píxeles tal como vienen (n × 5600) y devuelve n × 40 probabilidades, con el preprocesado y el softmax dentro. Entrega final el sábado 16-ene-2027 (8:00-20:00); ensayos opcionales el 28-dic y el 4-ene.
+
 ## Modelo actual
 
 | Pieza | Valor |
@@ -38,7 +43,14 @@ python competicion.py --datos CARPETA --final NOMBRE_CONFIG --semillas 0,1,2,3,4
 python competicion.py --predecir modelos/*.pt --X_test X_test.npz --grupo N
 ```
 
-`--predecir` genera `predictions_group_N.npz` con la clave `Y`: una matriz n_test × 40 en la que cada fila suma 1 y ninguna probabilidad es 0. El script comprueba el formato antes de guardar el archivo.
+```bash
+# exportar un modelo guardado a ONNX, comprobarlo con onnxruntime y crear el ZIP para Codabench
+python competicion.py --datos CARPETA --onnx modelos/NOMBRE__s0.pt
+```
+
+`--onnx` crea `modelo.onnx`, una envoltura (`ModeloEntrega`) que hace el /255, el softmax y garantiza que ninguna probabilidad es 0. También crea `entrega.zip`, con `modelo.onnx` como único archivo. Antes de crearlos, ejecuta el ONNX con onnxruntime sobre `X_train` y comprueba el formato (n × 40, filas que suman 1) y que coincide con PyTorch: la diferencia máxima medida es de 2e-7.
+
+`--predecir` (formato de la versión anterior de las reglas) genera `predictions_group_N.npz` con la clave `Y`: una matriz n_test × 40 en la que cada fila suma 1 y ninguna probabilidad es 0. El script comprueba el formato antes de guardar el archivo.
 
 ## Protocolo de evaluación
 
@@ -133,12 +145,17 @@ El modelo actual mejora la M2 en las 10 combinaciones de parte y semilla (ronda 
 | Anchura y profundidad | 64 × 4: +0,017; 256 × 4: +0,006; 512 × 4: +0,021; 128 × 3: +0,015; 128 × 6: +0,005; 256 × 3: +0,008; 512 × 2: +0,006; 1024-512-256: +0,019 | G |
 | Primera capa más ancha | 256-128-128-128: −0,007 (4/10); 512-128-128-128: +0,013; 1024-128-128-128: +0,004; 512-256-256-256: +0,003 | K |
 | Activación | ReLU: +0,013; tanh: +0,046 | G |
+| Activación distinta por capa | sigmoid-sigmoid-relu-relu: +0,001; relu-relu-sigmoid-sigmoid: +0,016; relu-sigmoid×3: +0,021; tanh-tanh-sigmoid-sigmoid: +0,033 | L |
+| Más profundidad | 128 × 8: +0,025; 256 × 8: +0,031; 128 × 12: inestable (M2 1,415) | N |
+| Entrenamiento más largo | 400 épocas: +0,009; 600: +0,014; 256 × 4 con 600: +0,018 (accuracy 92,3 %); 600 con giros ±10° y zoom ±15 %: +0,069 | N |
+| Ensemble (media de varias redes) y media de la imagen con su volteada | Prohibidos por las reglas. Medido antes de saberlo: media de 5 semillas 0,289 → 0,274; media de dos redes distintas (128 × 4 + 256 × 4 con espejo) 0,278 → 0,225 | I |
 
 ### Pendiente
 
-- **Media de 5 redes con distinta semilla** (ronda I). Baja la M2 de 0,289 a 0,274 con 128 × 4 (mejora en las 5 partes) y de 0,291 a 0,275 con 256 × 4; mezclando 5 + 5 redes, 0,272. Falta confirmar con el profesor que se permite.
-- **Zoom.** No aparece en las prácticas: hay que confirmarlo con el profesor. Los giros sí están (`RandomRotation`, assessment *DeeperIntoPytorch*).
-- **128 × 4 frente a 256 × 4.** Empatan en M2 (0,278 frente a 0,284; 5/10). 256 × 4 tiene algo más de accuracy (91,8 % frente a 91,0 %).
+- **Conexiones residuales.** Hay que confirmar con el profesor que se permiten dentro de un MLP (apartado 2.4 de *FullyConnectedDNNs*): se ha oído que "ResNet" está prohibido. **Plan B sin residuales (ronda M):** 512 × 1 con lr 0,1 (M2 0,309) o 256 × 2 con lr 0,1 (0,313), unos 0,03 peor.
+- **Desplazamiento y zoom.** Hay que confirmar con el profesor que se permiten como data augmentation; en las prácticas solo aparecen giros y cuadrado negro.
+- **Espejo con probabilidad 0,05 (candidato).** Con 5 semillas por parte (ronda O): M2 0,289 → 0,272 y accuracy 90,8 % → 91,4 %. Gana en 13 de 25 entrenamientos y su M2 varía la mitad entre entrenamientos (desviación 0,035 frente a 0,068). Mejora mucho la parte más difícil (0,402 → 0,276) y empeora algo las fáciles. También habría que confirmarlo con el profesor.
+- **128 × 4 frente a 256 × 4.** Empatan en M2; 256 × 4 tiene algo más de accuracy.
 - **Test interno.** Medir una sola vez el modelo elegido en las 40 fotos reservadas.
 
 ## Rondas
@@ -344,7 +361,7 @@ El lr, el batch, el momentum y el scheduler que ya se usaban siguen siendo los m
 | 128 × 4 | media de 3 redes | 90.5 % | 0.926 | 0.275 |
 | 128 × 4 | media de 5 redes | 90.5 % | 0.926 | 0.274 |
 
-Promediar las probabilidades de 5 redes con distinta semilla baja la M2 de 0,289 a 0,274 de media y mejora en las 5 partes, aunque la accuracy apenas cambia. Mezclar 5 redes de 128 × 4 y 5 de 256 × 4 da 0,272. **Pendiente de confirmar con el profesor que se permite**: todas las redes son MLP, pero la predicción es la media de varias.
+Promediar las probabilidades de 5 redes con distinta semilla baja la M2 de 0,289 a 0,274 de media y mejora en las 5 partes, aunque la accuracy apenas cambia. Mezclar 5 redes de 128 × 4 y 5 de 256 × 4 da 0,272. **No se puede usar:** las reglas del 19-dic prohíben los ensembles.
 
 La M2 media de las 25 redes se estabiliza a partir de la época ~130 (0,290 en la 130 y 0,289 en la 200), así que parar antes no aportaría nada.
 
@@ -379,6 +396,64 @@ La M2 media de las 25 redes se estabiliza a partir de la época ~130 (0,290 en l
 | `espejo0.5` | 91.2 % | 0.933 | 0.337 | 0.059 | 5/10 |
 
 El espejo sube algo la accuracy (256 × 4 con espejo 0,2: 92,7 %, M1 0,944), pero empeora la M2.
+
+### Ronda L: activación por capa y espejo suave
+
+| Configuración | Accuracy | M1 | M2 | Desv. M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|---|
+| `espejo0.05` | 91.0 % | 0.931 | 0.258 | 0.026 | -0.019 | 5/10 |
+| `256x4_espejo0.05` | 91.8 % | 0.937 | 0.265 | 0.034 | -0.013 | 5/10 |
+| `base` | 91.0 % | 0.930 | 0.278 | 0.079 | 0.000 | 0/10 |
+| `sigmoid,sigmoid,relu,relu` | 91.0 % | 0.930 | 0.279 | 0.093 | 0.001 | 5/10 |
+| `256x4_espejo0.1` | 91.5 % | 0.935 | 0.285 | 0.043 | 0.007 | 4/10 |
+| `sigmoid,sigmoid,sigmoid,relu` | 91.0 % | 0.930 | 0.293 | 0.079 | 0.016 | 3/10 |
+| `relu,relu,sigmoid,sigmoid` | 90.7 % | 0.929 | 0.294 | 0.088 | 0.016 | 4/10 |
+| `relu,sigmoid,sigmoid,sigmoid` | 90.5 % | 0.926 | 0.299 | 0.096 | 0.021 | 3/10 |
+| `tanh,tanh,sigmoid,sigmoid` | 90.8 % | 0.926 | 0.311 | 0.087 | 0.033 | 3/10 |
+| `256x4_espejo0.2_300ep` | 90.7 % | 0.928 | 0.323 | 0.096 | 0.045 | 4/10 |
+
+### Ronda M: plan B sin conexiones residuales
+
+| Configuración | Accuracy | M1 | M2 | Desv. M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|---|
+| `base` | 91.0 % | 0.930 | 0.278 | 0.079 | 0.000 | 0/10 |
+| `nr_512x1_lr0.1` | 90.2 % | 0.922 | 0.309 | 0.076 | 0.031 | 3/10 |
+| `nr_256x2_lr0.1` | 91.0 % | 0.926 | 0.313 | 0.073 | 0.035 | 2/10 |
+| `nr_128x4_relu_lr0.01` | 91.2 % | 0.931 | 0.319 | 0.105 | 0.041 | 3/10 |
+| `nr_512x2_lr0.1` | 89.8 % | 0.919 | 0.325 | 0.087 | 0.047 | 2/10 |
+| `nr_256x3_lr0.1` | 89.7 % | 0.918 | 0.326 | 0.088 | 0.048 | 3/10 |
+| `nr_128x4_lr0.1` | 89.0 % | 0.914 | 0.347 | 0.090 | 0.070 | 1/10 |
+| `nr_128x4_lr0.1_cal5_cosine` | 90.7 % | 0.925 | 0.348 | 0.076 | 0.070 | 1/10 |
+| `nr_128x4_lr0.05` | 90.0 % | 0.920 | 0.356 | 0.059 | 0.079 | 1/10 |
+| `nr_1024x1_lr0.1` | 90.2 % | 0.922 | 0.361 | 0.111 | 0.083 | 1/10 |
+| `nr_128x4_relu_lr0.1` | 90.7 % | 0.926 | 0.409 | 0.151 | 0.131 | 1/10 |
+| `nr_256x2_relu_lr0.1` | 90.7 % | 0.925 | 0.438 | 0.184 | 0.160 | 2/10 |
+| `nr_512x2_lr0.01` | 89.5 % | 0.917 | 0.471 | 0.064 | 0.194 | 0/10 |
+| `nr_128x4_lr0.01` | 89.7 % | 0.918 | 0.755 | 0.064 | 0.478 | 0/10 |
+
+Sin residuales, las redes profundas (128 × 4 con Sigmoid y lr 0,01) apenas aprenden en 200 épocas. Las mejores son las poco profundas con lr 0,1.
+
+### Ronda N: más capas y entrenamientos más largos
+
+| Configuración | Accuracy | M1 | M2 | Desv. M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|---|
+| `base` | 91.0 % | 0.930 | 0.278 | 0.079 | 0.000 | 0/10 |
+| `400ep` | 90.8 % | 0.926 | 0.287 | 0.081 | 0.009 | 4/10 |
+| `600ep` | 91.0 % | 0.930 | 0.292 | 0.094 | 0.014 | 2/10 |
+| `256x4_600ep` | 92.3 % | 0.939 | 0.296 | 0.096 | 0.018 | 4/10 |
+| `128x8` | 91.2 % | 0.931 | 0.303 | 0.085 | 0.025 | 4/10 |
+| `256x8` | 91.0 % | 0.930 | 0.309 | 0.105 | 0.031 | 3/10 |
+| `128x8_400ep` | 90.8 % | 0.931 | 0.319 | 0.099 | 0.042 | 3/10 |
+| `600ep_giro10_zoom15` | 91.5 % | 0.933 | 0.347 | 0.130 | 0.069 | 1/10 |
+| `128x12` | 90.3 % | 0.924 | 1.415 | 3.202 | 1.137 | 3/10 |
+
+### Ronda O: confirmación del espejo suave (5 partes × 5 semillas)
+
+| Configuración | Accuracy | M1 | M2 | Desv. M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|---|
+| `espejo0.05` | 91.4 % | 0.933 | 0.272 | 0.035 | -0.017 | 13/25 |
+| `256x4_espejo0.05` | 91.7 % | 0.935 | 0.275 | 0.041 | -0.015 | 11/25 |
+| `base` | 90.8 % | 0.928 | 0.289 | 0.068 | 0.000 | 0/25 |
 
 ### Análisis de errores
 
