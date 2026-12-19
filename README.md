@@ -22,7 +22,7 @@ Con estas fotos, cambiar la arquitectura, la activación, la regularización o l
 
 ## Cómo se ejecuta
 
-Todo está en un único script, `competicion.py`, con las semillas fijadas.
+Todo está en un único script, `competicion.py`, con las semillas fijadas. Los datos (`X_train.npz`, `Y_train.npz`) no se suben al repo; se guardan en una carpeta aparte (en nuestro caso `Competicion/`, que el `.gitignore` excluye) y se le indican al script con `--datos`.
 
 ```bash
 # una ronda de experimentos (los resultados se guardan en resultados/ronda_X.csv)
