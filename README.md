@@ -75,6 +75,8 @@ python competicion.py --predecir modelos/*.pt --X_test X_test.npz --grupo N
 | PCA (50-150 componentes) | Empeora | C |
 | Estandarización por píxel | Empeora | C |
 | Arquitecturas (64 a 1024 de ancho, 2 a 6 capas), ReLU, tanh | Empatan o empeoran; 256 × 4 tiene algo más de accuracy | G |
+| Estirar, brillo, contraste, dropout en la entrada | Empatan o empeoran | J |
+| Espejo horizontal (0,1-0,5), primera capa más ancha | Empatan o empeoran en M2; el espejo sube algo la accuracy | K |
 | Media de 5 redes con distinta semilla | Mejora algo la M2 (0,289 → 0,274); pendiente de que el profesor la permita | C, I |
 
 ## Rondas
@@ -284,8 +286,45 @@ Promediar las probabilidades de 5 redes con distinta semilla baja la M2 de 0,289
 
 La M2 media de las 25 redes se estabiliza a partir de la época ~130 (0,290 en la 130 y 0,289 en la 200), así que parar antes no aportaría nada.
 
+### Ronda J: estirar, brillo, contraste y dropout en la entrada
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `base` | 91.0 % | 0.930 | 0.278 | 0.000 | 0/10 |
+| `estirar0.05` | 91.2 % | 0.933 | 0.281 | 0.003 | 5/10 |
+| `estirar0.05+contraste0.10` | 90.3 % | 0.924 | 0.285 | 0.007 | 4/10 |
+| `dropout_entrada0.1` | 90.7 % | 0.929 | 0.285 | 0.007 | 4/10 |
+| `estirar0.10` | 91.0 % | 0.930 | 0.288 | 0.010 | 5/10 |
+| `contraste0.10` | 90.7 % | 0.929 | 0.294 | 0.016 | 1/10 |
+| `dropout_entrada0.2` | 90.7 % | 0.929 | 0.294 | 0.016 | 3/10 |
+| `brillo0.05` | 91.0 % | 0.929 | 0.298 | 0.020 | 1/10 |
+| `contraste0.20` | 90.7 % | 0.930 | 0.300 | 0.023 | 1/10 |
+| `256x4_dropout_entrada0.2` | 90.5 % | 0.926 | 0.301 | 0.024 | 3/10 |
+| `brillo0.10` | 90.2 % | 0.923 | 0.305 | 0.027 | 1/10 |
+
+### Ronda K: espejo horizontal y primera capa más ancha
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `256-128-128-128` | 91.0 % | 0.931 | 0.271 | -0.007 | 4/10 |
+| `base` | 91.0 % | 0.930 | 0.278 | 0.000 | 0/10 |
+| `512-256-256-256` | 91.5 % | 0.934 | 0.281 | 0.003 | 5/10 |
+| `1024-128-128-128` | 90.7 % | 0.927 | 0.281 | 0.004 | 5/10 |
+| `espejo0.1` | 91.8 % | 0.937 | 0.286 | 0.008 | 4/10 |
+| `512-128-128-128` | 90.5 % | 0.925 | 0.291 | 0.013 | 3/10 |
+| `256x4_espejo0.2` | 92.7 % | 0.944 | 0.293 | 0.015 | 4/10 |
+| `espejo0.2` | 90.7 % | 0.929 | 0.296 | 0.019 | 4/10 |
+| `espejo0.5` | 91.2 % | 0.933 | 0.337 | 0.059 | 5/10 |
+
+El espejo sube algo la accuracy (256 × 4 con espejo 0,2: 92,7 %, M1 0,944), pero empeora la M2.
+
+### Análisis de errores
+
+16 de las 200 fotos de desarrollo se fallan en al menos 4 de cada 5 entrenamientos (5 semillas, ronda I) y aportan el 72 % de la M2. En las fotos que acierta, el modelo da a la clase correcta una probabilidad mediana de 0,99; en las que falla, de 0,13. Por eso promediar varias redes ayuda poco: todas fallan las mismas fotos. Casi todas estas fotos tienen la cabeza girada fuera del plano de la imagen, una iluminación muy distinta a la de las demás fotos de esa persona, o son de dos personas muy parecidas (27 y 36 se confunden en los dos sentidos). Los giros y el zoom no pueden imitar ninguno de esos casos.
+
 ## Archivos
 
 - `competicion.py`: datos, repartos, modelo, augmentation, entrenamiento, rondas, modelo final y predicción.
+- `modelos/` (no se sube): pesos de los candidatos entrenados con las 240 fotos, generados con `--final`.
 - `resultados/ronda_X.csv`: una fila por entrenamiento (configuración, reparto, semilla, accuracy, top-3, M1, M2, mejor época).
 - No se suben los datos (`*.npz`) ni las curvas y probabilidades por entrenamiento: el script las regenera.
