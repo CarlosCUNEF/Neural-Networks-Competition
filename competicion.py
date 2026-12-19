@@ -143,9 +143,10 @@ def ajustar_preproceso(cfg, Xtr):
 class MLP(nn.Module):
     def __init__(self, ocultas, act="sigmoid", bn=True, residual=True,
                  dropout=0.0, lrn=0, residual_proy=True, lrn_alpha=1e-4,
-                 d_in=ALTO * ANCHO, d_out=K, pre=None):
+                 d_in=ALTO * ANCHO, d_out=K, pre=None, dropout_entrada=0.0):
         super().__init__()
         self.pre = pre
+        self.drop_entrada = nn.Dropout(dropout_entrada) if dropout_entrada > 0 else None
         if pre is not None:
             d_in = pre.d_out
         dims = [d_in] + list(ocultas)
@@ -158,6 +159,8 @@ class MLP(nn.Module):
     def forward(self, x):
         if self.pre is not None:
             x = self.pre(x)
+        if self.drop_entrada is not None:
+            x = self.drop_entrada(x)
         for capa in self.capas:
             x = capa(x)
         return self.salida(x)          # logits; softmax en la pérdida
@@ -196,7 +199,7 @@ def cutout(x, lado, prob, gen):
     return x.view(B, ALTO, ANCHO).masked_fill(tapa, 0.0).reshape(B, -1)
 
 
-def girar_y_escalar(x, max_grados, max_zoom, gen):
+def girar_y_escalar(x, max_grados, max_zoom, gen, max_estirar=0.0):
     """Gira cada imagen un ángulo aleatorio (hasta ±max_grados) y la escala
     (zoom de 1 ± max_zoom). Las esquinas que quedan vacías se rellenan con el
     píxel del borde."""
@@ -204,11 +207,14 @@ def girar_y_escalar(x, max_grados, max_zoom, gen):
     ang = (torch.rand(B, generator=gen) * 2 - 1) * max_grados * math.pi / 180
     zoom = 1 + (torch.rand(B, generator=gen) * 2 - 1) * max_zoom
     esc = 1 / zoom                       # muestrear una zona más pequeña = acercar
+    # estirar: el ancho y el alto cambian en sentidos opuestos (cara más ancha o más alargada)
+    e = 1 + (torch.rand(B, generator=gen) * 2 - 1) * max_estirar if max_estirar > 0 else torch.ones(B)
+    ex, ey = esc / e, esc * e
     theta = torch.zeros(B, 2, 3)
-    theta[:, 0, 0] = esc * torch.cos(ang)
-    theta[:, 0, 1] = -esc * torch.sin(ang)
-    theta[:, 1, 0] = esc * torch.sin(ang)
-    theta[:, 1, 1] = esc * torch.cos(ang)
+    theta[:, 0, 0] = ex * torch.cos(ang)
+    theta[:, 0, 1] = -ey * torch.sin(ang)
+    theta[:, 1, 0] = ex * torch.sin(ang)
+    theta[:, 1, 1] = ey * torch.cos(ang)
     img = x.view(B, 1, ALTO, ANCHO)
     rejilla = F.affine_grid(theta, img.shape, align_corners=False)
     out = F.grid_sample(img, rejilla, mode="bilinear", padding_mode="border",
@@ -302,7 +308,8 @@ BASE = dict(
     batch=32, epocas=200,
     scheduler="multistep", hitos=[100, 160], gamma=0.1, calentamiento=0,
     desplazamiento=3, cutout_lado=0, cutout_prob=0.5,
-    giro=0.0, zoom=0.0, ruido=0.0,
+    giro=0.0, zoom=0.0, ruido=0.0, estirar=0.0, brillo=0.0, contraste=0.0,
+    dropout_entrada=0.0, espejo=0.0,
     copias_giros=[], copias_cutout=0,   # augmentation offline (copias fijas)
     mixup_alpha=0.0, cutmix_alpha=0.0, prob_mezcla=1.0,
     label_smoothing=0.0,
@@ -350,14 +357,25 @@ def factor_lr(it, it_por_epoca, cfg):
 
 def batch_aumentado(xb, yb, cfg, gen):
     t = F.one_hot(yb, K).float()
-    if cfg["giro"] > 0 or cfg["zoom"] > 0:
-        xb = girar_y_escalar(xb, cfg["giro"], cfg["zoom"], gen)
+    if cfg["espejo"] > 0:                # espejo horizontal con probabilidad cfg["espejo"]
+        voltear = torch.rand(len(xb), generator=gen) < cfg["espejo"]
+        img = xb.view(-1, ALTO, ANCHO)
+        xb = torch.where(voltear[:, None, None], img.flip(2), img).reshape(len(xb), -1)
+    if cfg["giro"] > 0 or cfg["zoom"] > 0 or cfg["estirar"] > 0:
+        xb = girar_y_escalar(xb, cfg["giro"], cfg["zoom"], gen, cfg["estirar"])
     if cfg["desplazamiento"] > 0:
         xb = desplazar(xb, cfg["desplazamiento"], gen)
     if cfg["cutout_lado"] > 0:
         xb = cutout(xb, cfg["cutout_lado"], cfg["cutout_prob"], gen)
     if cfg["ruido"] > 0:
         xb = ruido(xb, cfg["ruido"], gen)
+    if cfg["brillo"] > 0:                # cada foto x factor en [1 - b, 1 + b]
+        f = 1 + (torch.rand(len(xb), 1, generator=gen) * 2 - 1) * cfg["brillo"]
+        xb = (xb * f).clamp(0, 1)
+    if cfg["contraste"] > 0:             # aleja o acerca cada píxel a la media de su foto
+        c = 1 + (torch.rand(len(xb), 1, generator=gen) * 2 - 1) * cfg["contraste"]
+        m = xb.mean(1, keepdim=True)
+        xb = ((xb - m) * c + m).clamp(0, 1)
     opciones = []
     if cfg["mixup_alpha"] > 0:
         opciones.append("mixup")
@@ -415,7 +433,7 @@ def entrenar_epocas(modelo, Xtr, Ytr, cfg, epocas, gen, Xval=None, Yval=None,
 def crear_modelo(cfg, ocultas=None, pre=None):
     return MLP(ocultas or cfg["ocultas"], cfg["act"], cfg["bn"], cfg["residual"],
                cfg["dropout"], cfg["lrn"], cfg["residual_proy"], cfg["lrn_alpha"],
-               pre=copy.deepcopy(pre))
+               pre=copy.deepcopy(pre), dropout_entrada=cfg.get("dropout_entrada", 0.0))
 
 
 def entrenar(cfg, Xtr, Ytr, semilla, Xval=None, Yval=None):
@@ -723,6 +741,32 @@ RONDAS = {
         "giro10+zoom10": {"giro": 10, "zoom": 0.10},
         "256x4_giro10": {"giro": 10, "zoom": 0.10, "ocultas": [256] * 4},
         "256x4_cal5_cosine": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "calentamiento": 5, "scheduler": "cosine"},
+    },
+    # ronda J: más variantes de augmentation sobre la referencia y dropout en la entrada
+    "J": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "estirar0.05": {"giro": 7, "zoom": 0.10, "estirar": 0.05},
+        "estirar0.10": {"giro": 7, "zoom": 0.10, "estirar": 0.10},
+        "brillo0.05": {"giro": 7, "zoom": 0.10, "brillo": 0.05},
+        "brillo0.10": {"giro": 7, "zoom": 0.10, "brillo": 0.10},
+        "contraste0.10": {"giro": 7, "zoom": 0.10, "contraste": 0.10},
+        "contraste0.20": {"giro": 7, "zoom": 0.10, "contraste": 0.20},
+        "dropout_entrada0.1": {"giro": 7, "zoom": 0.10, "dropout_entrada": 0.1},
+        "dropout_entrada0.2": {"giro": 7, "zoom": 0.10, "dropout_entrada": 0.2},
+        "256x4_dropout_entrada0.2": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "dropout_entrada": 0.2},
+        "estirar0.05+contraste0.10": {"giro": 7, "zoom": 0.10, "estirar": 0.05, "contraste": 0.10},
+    },
+    # ronda K: espejo con poca probabilidad y primera capa más ancha
+    "K": {
+        "base": {"giro": 7, "zoom": 0.10},
+        "espejo0.1": {"giro": 7, "zoom": 0.10, "espejo": 0.1},
+        "espejo0.2": {"giro": 7, "zoom": 0.10, "espejo": 0.2},
+        "espejo0.5": {"giro": 7, "zoom": 0.10, "espejo": 0.5},
+        "256x4_espejo0.2": {"giro": 7, "zoom": 0.10, "ocultas": [256] * 4, "espejo": 0.2},
+        "512-128-128-128": {"giro": 7, "zoom": 0.10, "ocultas": [512, 128, 128, 128]},
+        "256-128-128-128": {"giro": 7, "zoom": 0.10, "ocultas": [256, 128, 128, 128]},
+        "1024-128-128-128": {"giro": 7, "zoom": 0.10, "ocultas": [1024, 128, 128, 128]},
+        "512-256-256-256": {"giro": 7, "zoom": 0.10, "ocultas": [512, 256, 256, 256]},
     },
     # media de varias redes: 5 semillas en cada pliegue con la augmentation nueva
     "I_semillas": {
