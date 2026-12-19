@@ -1,1 +1,291 @@
-# Neural-Networks-Competition
+# Neural Networks Competition: clasificación de caras con un MLP
+
+Competición de Deep Learning (CUNEF, curso 2026-27). Hay 240 fotos en escala de grises de 70 × 80 píxeles, de 40 personas con 6 fotos cada una. Cada foto entra en la red como un vector de 5600 valores. Solo se permiten redes totalmente conectadas (MLP) y técnicas vistas en clase.
+
+Métricas de la competición, calculadas sobre las probabilidades:
+
+- **M1** = 0,7 · accuracy + 0,3 · top-3 accuracy (más alta, mejor).
+- **M2** = log-verosimilitud negativa, NLL (más baja, mejor).
+
+## Modelo actual
+
+| Pieza | Valor |
+|---|---|
+| Preprocesado | píxeles / 255 |
+| Arquitectura | 4 capas ocultas de 128 (lineal → batch norm → sigmoid) con conexiones residuales; proyección lineal en la primera capa |
+| Optimización | SGD, lr 0,01, momentum 0,9, batch 32 |
+| Duración | 200 épocas; el lr se multiplica por 0,1 en las épocas 100 y 160 |
+| Data augmentation (en cada batch) | giro aleatorio de hasta ±7°, zoom de hasta ±10 %, desplazamiento de hasta 3 píxeles |
+| Validación cruzada (4 fotos por persona para entrenar) | M2 **0,278**, accuracy **91,0 %**, M1 **0,930** |
+
+Con estas fotos, cambiar la arquitectura, la activación, la regularización o la optimización no mejora la M2 más allá del ruido (rondas A, B, G y H). Lo único que ha mejorado con claridad es el data augmentation geométrico, con giros, zoom y desplazamiento (rondas D y E). La curva de aprendizaje de la ronda C muestra que lo que más pesa es el número de fotos por persona, así que el modelo final se entrena con las 6.
+
+## Cómo se ejecuta
+
+Todo está en un único script, `competicion.py`, con las semillas fijadas.
+
+```bash
+# una ronda de experimentos (los resultados se guardan en resultados/ronda_X.csv)
+python competicion.py --datos CARPETA_CON_LOS_NPZ --ronda E --protocolos cv2
+
+# tabla resumen de una ronda
+python competicion.py --resumen E
+
+# modelo final: entrenar con las 240 fotos y guardar los pesos en modelos/
+python competicion.py --datos CARPETA --final NOMBRE_CONFIG --semillas 0,1,2,3,4
+
+# predicciones del test (media de los modelos indicados)
+python competicion.py --predecir modelos/*.pt --X_test X_test.npz --grupo N
+```
+
+`--predecir` genera `predictions_group_N.npz` con la clave `Y`: una matriz n_test × 40 en la que cada fila suma 1 y ninguna probabilidad es 0. El script comprueba el formato antes de guardar el archivo.
+
+## Protocolo de evaluación
+
+- **Test interno:** 1 foto por persona (40 fotos) se aparta y no se usa en ningún experimento. Sirve solo para medir una vez el modelo elegido.
+- **Desarrollo:** las otras 200 fotos (5 por persona) se dividen en 5 partes de 40, con 1 foto por persona en cada parte.
+  - `holdout`: la parte 0 valida y el resto entrena (160 fotos), con 3 semillas.
+  - `cv`: validación cruzada de 5 partes, con 1 semilla.
+  - `cv2`: validación cruzada de 5 partes × 2 semillas. Es el protocolo de las rondas D a H.
+- Todas las configuraciones se entrenan en los mismos repartos y con las mismas semillas. Así cada técnica se compara pareja a pareja con la referencia (`base`).
+- En las tablas, **ΔM2** es el cambio medio de M2 respecto a `base` (negativo = mejora) y **Gana en** cuenta en cuántos pares reparto-semilla mejora.
+- Las cifras son de la última época.
+- Se entrena con 4 fotos por persona en vez de 5, así que las cifras absolutas son peores que las del diario del grupo. Solo deben compararse entre configuraciones de estas rondas.
+
+**¿Hold-out o validación cruzada?** En la ronda A se compararon los dos protocolos. Ordenan las técnicas casi igual: correlación de Spearman de ΔM2 = 0,93, con el mismo signo en 23 de 25 casos. Pero discrepan cuando la diferencia es pequeña. Por ejemplo, `sin_residual_lr0.1` mejora en hold-out (−0,010) y empeora en validación cruzada (+0,046). Por eso a partir de la ronda D se usa validación cruzada con 2 semillas.
+
+## Resumen de lo probado
+
+| Técnica | Resultado | Ronda |
+|---|---|---|
+| **Giros aleatorios (±5-10°) + zoom (±10 %)** | **Mejora clara**: M2 0,363 → 0,278, gana en 10/10 | D, E |
+| Giros más grandes (±15°, ±20°) | Empeoran | F |
+| Copias fijas giradas (augmentation offline) | Peor que el giro aleatorio en cada batch | F |
+| Ruido gaussiano en los píxeles | No cambia nada | D |
+| Cutout (8, 12, 16, 24 px) | No cambia nada o empeora | A, D |
+| Mixup, CutMix | Empeoran | A, D |
+| Label smoothing (0,02-0,2), solo o con augmentation | Empeora: baja la confianza en las fotos que acierta | A, D |
+| Dropout (0,1-0,3) | Empata o empeora | A, G |
+| Weight decay (1e-4 a 5e-3) | No cambia nada | A, B, G |
+| Local Response Normalization | Con alpha por defecto no actúa; con alpha 1-5 empeora | A, B |
+| lr 0,1 → 0,01 → 0,001 (con y sin calentamiento) | Diverge (NaN) por la proyección residual de la primera capa | A, B |
+| Calentamiento + cosine con lr 0,01 | Empata | A |
+| Preentrenamiento supervisado por capas | Empeora | A |
+| Quitar residuales / quitar la proyección | Empeora | B |
+| PCA (50-150 componentes) | Empeora | C |
+| Estandarización por píxel | Empeora | C |
+| Arquitecturas (64 a 1024 de ancho, 2 a 6 capas), ReLU, tanh | Empatan o empeoran; 256 × 4 tiene algo más de accuracy | G |
+| Media de 5 redes con distinta semilla | Mejora algo la M2 (0,289 → 0,274); pendiente de que el profesor la permita | C, I |
+
+## Rondas
+
+### Ronda R: reproducción del diario
+
+Se usan las mismas 6 divisiones del diario (StratifiedKFold, random_state 0, 200 fotos para entrenar) y la semilla 42, sin giros ni zoom. Resultado: Sigmoid M2 0,239, accuracy 93,3 %, M1 0,947; el diario daba 0,234, 93,8 % y 0,950. Con ReLU, M2 0,306, accuracy 92,5 %, M1 0,943.
+
+### Ronda A: cada técnica sola sobre el modelo base (sin giros ni zoom)
+
+Validación cruzada (5 partes):
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `lr0.01_cal5_cosine` | 88.5 % | 0.909 | 0.362 | -0.007 | 4/5 |
+| `dropout_0.1` | 89.0 % | 0.913 | 0.364 | -0.005 | 3/5 |
+| `wd_5e-4` | 88.0 % | 0.906 | 0.368 | -0.001 | 3/5 |
+| `wd_1e-4` | 88.0 % | 0.906 | 0.369 | -0.000 | 3/5 |
+| `base` | 88.0 % | 0.906 | 0.369 | 0.000 | 0/5 |
+| `lrn_5` | 88.0 % | 0.906 | 0.369 | 0.000 | 3/5 |
+| `dropout_0.3` | 88.0 % | 0.904 | 0.385 | 0.016 | 1/5 |
+| `preentreno_20` | 89.0 % | 0.908 | 0.406 | 0.037 | 1/5 |
+| `cutout_16` | 87.0 % | 0.896 | 0.466 | 0.097 | 1/5 |
+| `mixup_0.2` | 86.0 % | 0.890 | 0.489 | 0.120 | 0/5 |
+| `mixup_0.4` | 87.5 % | 0.899 | 0.527 | 0.158 | 0/5 |
+| `ls_0.05` | 87.5 % | 0.899 | 0.543 | 0.174 | 0/5 |
+| `mixup0.2+cutmix1.0` | 85.5 % | 0.881 | 0.620 | 0.251 | 0/5 |
+| `cutmix_1.0` | 82.5 % | 0.855 | 0.666 | 0.297 | 0/5 |
+| `ls_0.1` | 86.0 % | 0.886 | 0.689 | 0.320 | 0/5 |
+| `cutout_24` | 82.0 % | 0.853 | 0.691 | 0.322 | 0/5 |
+| `ls_0.2` | 88.0 % | 0.898 | 0.912 | 0.543 | 0/5 |
+| `lr0.1_multistep` | 2.5 % | 0.040 | NaN | NaN | 0/5 |
+| `lr0.1_cal5_multistep` | 2.5 % | 0.040 | NaN | NaN | 0/5 |
+| `lr0.1_cal5_cosine` | 2.5 % | 0.040 | NaN | NaN | 0/5 |
+
+Hold-out (1 reparto × 3 semillas):
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `wd_5e-4` | 86.7 % | 0.892 | 0.330 | -0.001 | 3/3 |
+| `lr0.01_cal5_cosine` | 86.7 % | 0.894 | 0.330 | -0.001 | 2/3 |
+| `wd_1e-4` | 86.7 % | 0.892 | 0.330 | -0.000 | 3/3 |
+| `base` | 86.7 % | 0.892 | 0.331 | 0.000 | 0/3 |
+| `lrn_5` | 86.7 % | 0.892 | 0.331 | 0.000 | 0/3 |
+| `dropout_0.1` | 87.5 % | 0.897 | 0.336 | 0.005 | 1/3 |
+| `dropout_0.3` | 86.7 % | 0.894 | 0.355 | 0.024 | 1/3 |
+| `preentreno_20` | 85.8 % | 0.888 | 0.390 | 0.060 | 1/3 |
+| `cutout_16` | 85.8 % | 0.888 | 0.398 | 0.067 | 0/3 |
+| `mixup_0.2` | 85.8 % | 0.891 | 0.426 | 0.095 | 0/3 |
+| `mixup_0.4` | 86.7 % | 0.897 | 0.483 | 0.153 | 0/3 |
+| `ls_0.05` | 90.0 % | 0.923 | 0.491 | 0.161 | 0/3 |
+| `mixup0.2+cutmix1.0` | 86.7 % | 0.897 | 0.500 | 0.170 | 0/3 |
+| `cutmix_1.0` | 86.7 % | 0.892 | 0.592 | 0.261 | 0/3 |
+| `cutout_24` | 78.3 % | 0.833 | 0.651 | 0.320 | 0/3 |
+| `ls_0.1` | 86.7 % | 0.897 | 0.658 | 0.327 | 0/3 |
+| `ls_0.2` | 88.3 % | 0.908 | 0.903 | 0.572 | 0/3 |
+| `lr0.1_cal5_multistep` | 2.5 % | 0.040 | NaN | NaN | 0/3 |
+| `lr0.1_cal5_cosine` | 2.5 % | 0.040 | NaN | NaN | 0/3 |
+| `lr0.1_multistep` | 2.5 % | 0.040 | NaN | NaN | 0/3 |
+
+![Cambio en M2 por técnica en las rondas A y B](resultados/rondas_A_B_cambio_M2.png)
+
+**Por qué empeora el label smoothing.** El modelo base acierta 34 de 40 fotos con una probabilidad media de 0,96 en la clase correcta. Con label smoothing 0,1 esa probabilidad baja a 0,71, mientras que en las 6 fotos que falla no cambia. Así la M2 sube de 0,32 a 0,63. Casi toda la M2 del modelo base (0,28 de 0,32) viene de esos 6 fallos.
+
+### Ronda B: lr 0,1, LRN que sí actúa, weight decay más fuerte
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `wd_1e-3` | 88.0 % | 0.906 | 0.367 | -0.002 | 3/5 |
+| `base` | 88.0 % | 0.906 | 0.369 | 0.000 | 0/5 |
+| `wd_5e-3` | 88.5 % | 0.909 | 0.370 | 0.001 | 2/5 |
+| `lrn_5_alpha1` | 88.0 % | 0.906 | 0.381 | 0.012 | 0/5 |
+| `sin_residual_lr0.1_multistep` | 89.0 % | 0.911 | 0.415 | 0.046 | 2/5 |
+| `lrn_5_alpha5` | 88.0 % | 0.900 | 0.430 | 0.061 | 0/5 |
+| `sin_proy` | 87.5 % | 0.901 | 0.450 | 0.081 | 1/5 |
+| `sin_proy_lr0.1_multistep` | 87.5 % | 0.897 | 0.684 | 0.315 | 1/5 |
+| `sin_residual` | 88.0 % | 0.898 | 0.843 | 0.474 | 0/5 |
+| `sin_proy_lr0.1_cal5_cosine` | 88.5 % | 0.909 | 0.880 | 0.511 | 0/5 |
+
+Con lr 0,1, el gradiente de la proyección residual de la primera capa (5600 → 128, sin batch norm) se dispara y los pesos crecen hasta NaN en ~20 iteraciones. Sin conexiones residuales, lr 0,1 entrena, pero quitar los residuales cuesta más de lo que se gana.
+
+### Ronda C: preprocesado y curva de aprendizaje
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `base` | 88.0 % | 0.906 | 0.369 | 0.000 | 0/5 |
+| `pca_50` | 87.5 % | 0.902 | 0.444 | 0.075 | 1/5 |
+| `pca_100_sin_blanqueo` | 86.5 % | 0.895 | 0.509 | 0.140 | 0/5 |
+| `pca_100` | 83.0 % | 0.863 | 0.562 | 0.193 | 0/5 |
+| `fotos_3` | 84.0 % | 0.869 | 0.576 | 0.207 | 0/5 |
+| `pca_150` | 82.0 % | 0.853 | 0.588 | 0.220 | 0/5 |
+| `estandarizar` | 89.0 % | 0.909 | 0.618 | 0.249 | 0/5 |
+| `fotos_2` | 75.5 % | 0.797 | 0.879 | 0.510 | 0/5 |
+
+`fotos_2` y `fotos_3` entrenan con 2 y 3 fotos por persona (`base` usa 4). Cada foto más por persona sube varios puntos de accuracy, así que el modelo final, entrenado con las 6, debería rendir mejor que estas cifras.
+
+Media de 5 redes con distinta semilla (modelo base): M2 0,366 → 0,348 y accuracy 89,2 % → 89,5 %.
+
+### Ronda D: más data augmentation (5 partes × 2 semillas)
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `todo` | 90.7 % | 0.928 | 0.293 | -0.070 | 10/10 |
+| `giro5+zoom5` | 90.7 % | 0.925 | 0.301 | -0.062 | 10/10 |
+| `giro5+zoom5+cut8` | 90.7 % | 0.926 | 0.306 | -0.057 | 10/10 |
+| `giro5+zoom5+ruido2` | 90.2 % | 0.923 | 0.309 | -0.054 | 9/10 |
+| `zoom_0.10` | 90.0 % | 0.922 | 0.312 | -0.051 | 10/10 |
+| `giro_5` | 91.0 % | 0.927 | 0.316 | -0.047 | 10/10 |
+| `todo_suave_300ep` | 90.5 % | 0.924 | 0.319 | -0.044 | 9/10 |
+| `todo_suave` | 90.5 % | 0.925 | 0.323 | -0.040 | 9/10 |
+| `giro_3` | 90.7 % | 0.925 | 0.335 | -0.028 | 9/10 |
+| `zoom_0.05` | 89.7 % | 0.917 | 0.338 | -0.025 | 10/10 |
+| `cutout_8_p0.3` | 88.8 % | 0.911 | 0.363 | -0.000 | 6/10 |
+| `base` | 89.2 % | 0.913 | 0.363 | 0.000 | 0/10 |
+| `ruido_0.02` | 89.5 % | 0.914 | 0.364 | 0.001 | 4/10 |
+| `cutout_8_p0.5` | 88.8 % | 0.911 | 0.364 | 0.001 | 6/10 |
+| `ruido_0.05` | 89.5 % | 0.914 | 0.365 | 0.002 | 4/10 |
+| `todo_suave+ls0.02` | 90.5 % | 0.924 | 0.369 | 0.006 | 4/10 |
+| `cutout_12_p0.3` | 89.0 % | 0.913 | 0.381 | 0.018 | 6/10 |
+| `todo_suave+mixup0.2` | 88.8 % | 0.912 | 0.421 | 0.058 | 1/10 |
+| `ls_0.02` | 89.0 % | 0.912 | 0.427 | 0.064 | 0/10 |
+| `giro5+zoom5+ls0.05` | 90.3 % | 0.922 | 0.459 | 0.096 | 0/10 |
+| `todo_suave+ls0.05` | 89.5 % | 0.917 | 0.468 | 0.105 | 0/10 |
+
+### Ronda E: afinar el giro y el zoom
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `giro7+zoom10` | 91.0 % | 0.930 | 0.278 | -0.085 | 10/10 |
+| `giro10+zoom10` | 90.7 % | 0.928 | 0.280 | -0.083 | 9/10 |
+| `giro5+zoom10` | 91.0 % | 0.931 | 0.286 | -0.077 | 10/10 |
+| `giro5+zoom10_256x4` | 92.3 % | 0.938 | 0.287 | -0.076 | 9/10 |
+| `todo` | 90.7 % | 0.928 | 0.293 | -0.070 | 10/10 |
+| `giro7+zoom15` | 90.5 % | 0.927 | 0.294 | -0.069 | 8/10 |
+| `giro5+zoom15` | 90.5 % | 0.927 | 0.295 | -0.068 | 10/10 |
+| `giro5+zoom10+desp2` | 90.7 % | 0.926 | 0.322 | -0.042 | 8/10 |
+| `base` | 89.2 % | 0.913 | 0.363 | 0.000 | 0/10 |
+
+### Ronda F: copias fijas (offline), giros grandes, 256 × 4
+
+Desde aquí, `base` = giros ±7° + zoom ±10 %. Con las copias fijas, las épocas se reducen para que el número de pasos de entrenamiento sea el mismo que en `base`.
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `base` | 91.0 % | 0.930 | 0.278 | 0.000 | 0/10 |
+| `giro7+zoom10_256x4` | 91.8 % | 0.934 | 0.284 | 0.006 | 5/10 |
+| `giro15+zoom10` | 90.5 % | 0.923 | 0.296 | 0.018 | 5/10 |
+| `copias7+giro7+zoom10` | 90.2 % | 0.923 | 0.300 | 0.022 | 4/10 |
+| `copias7_doble` | 91.2 % | 0.930 | 0.322 | 0.044 | 3/10 |
+| `copias7` | 90.5 % | 0.925 | 0.328 | 0.050 | 2/10 |
+| `giro20+zoom10` | 90.3 % | 0.922 | 0.338 | 0.061 | 1/10 |
+| `copias14_cutout` | 90.2 % | 0.924 | 0.386 | 0.108 | 1/10 |
+
+### Ronda G: arquitectura y activación con la augmentation nueva
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `base` | 91.0 % | 0.930 | 0.278 | 0.000 | 0/10 |
+| `128x6` | 90.8 % | 0.929 | 0.283 | 0.005 | 5/10 |
+| `512x2` | 91.3 % | 0.930 | 0.284 | 0.006 | 5/10 |
+| `256x4` | 91.8 % | 0.934 | 0.284 | 0.006 | 5/10 |
+| `256x4_dropout0.1` | 91.3 % | 0.931 | 0.284 | 0.006 | 4/10 |
+| `256x3` | 91.5 % | 0.934 | 0.286 | 0.008 | 4/10 |
+| `300ep` | 91.0 % | 0.930 | 0.288 | 0.010 | 4/10 |
+| `256x4_dropout0.2` | 90.5 % | 0.925 | 0.288 | 0.011 | 5/10 |
+| `relu` | 90.3 % | 0.926 | 0.291 | 0.013 | 4/10 |
+| `256x4_300ep` | 92.5 % | 0.940 | 0.292 | 0.014 | 4/10 |
+| `128x3` | 91.7 % | 0.933 | 0.292 | 0.015 | 3/10 |
+| `64x4` | 91.0 % | 0.928 | 0.295 | 0.017 | 4/10 |
+| `1024-512-256` | 91.2 % | 0.931 | 0.296 | 0.019 | 3/10 |
+| `512x4_wd1e-3` | 90.5 % | 0.925 | 0.298 | 0.020 | 3/10 |
+| `512x4` | 90.2 % | 0.923 | 0.299 | 0.021 | 3/10 |
+| `512x4_dropout0.2` | 90.8 % | 0.928 | 0.307 | 0.029 | 2/10 |
+| `tanh` | 90.5 % | 0.925 | 0.324 | 0.046 | 1/10 |
+
+### Ronda H: optimización con la augmentation nueva
+
+| Configuración | Accuracy | M1 | M2 | ΔM2 vs base | Gana en |
+|---|---|---|---|---|---|
+| `cal5_cosine` | 91.0 % | 0.930 | 0.276 | -0.002 | 6/10 |
+| `base` | 91.0 % | 0.930 | 0.278 | 0.000 | 0/10 |
+| `hitos120_170` | 90.8 % | 0.929 | 0.279 | 0.001 | 5/10 |
+| `giro10+zoom10` | 90.7 % | 0.928 | 0.280 | 0.002 | 4/10 |
+| `256x4_cal5_cosine` | 92.0 % | 0.936 | 0.284 | 0.006 | 5/10 |
+| `256x4_giro10` | 91.5 % | 0.932 | 0.288 | 0.010 | 4/10 |
+| `batch64` | 90.5 % | 0.925 | 0.296 | 0.018 | 3/10 |
+| `lr0.005` | 90.8 % | 0.926 | 0.299 | 0.021 | 2/10 |
+| `desp4` | 90.7 % | 0.929 | 0.301 | 0.023 | 2/10 |
+| `momentum0.95` | 89.0 % | 0.915 | 0.590 | 0.312 | 0/10 |
+| `batch16` | 89.0 % | 0.913 | 1.056 | 0.778 | 0/10 |
+| `lr0.02` | 87.0 % | 0.893 | 561.564 | 561.286 | 0/10 |
+
+El lr, el batch, el momentum y el scheduler que ya se usaban siguen siendo los mejores. Con lr 0,02, batch 16 o momentum 0,95 el entrenamiento se vuelve inestable en algunas divisiones: la M2 de lr 0,02 explota en algunas divisiones aunque la accuracy aguanta.
+
+### Ronda I: media de varias redes (5 partes × 5 semillas)
+
+| Red | Modelo | Accuracy | M1 | M2 |
+|---|---|---|---|---|
+| 256 × 4 | 1 red (media de 5 semillas) | 90.8 % | 0.928 | 0.291 |
+| 256 × 4 | media de 3 redes | 91.5 % | 0.933 | 0.279 |
+| 256 × 4 | media de 5 redes | 91.0 % | 0.928 | 0.275 |
+| 128 × 4 | 1 red (media de 5 semillas) | 90.8 % | 0.928 | 0.289 |
+| 128 × 4 | media de 3 redes | 90.5 % | 0.926 | 0.275 |
+| 128 × 4 | media de 5 redes | 90.5 % | 0.926 | 0.274 |
+
+Promediar las probabilidades de 5 redes con distinta semilla baja la M2 de 0,289 a 0,274 de media y mejora en las 5 partes, aunque la accuracy apenas cambia. Mezclar 5 redes de 128 × 4 y 5 de 256 × 4 da 0,272. **Pendiente de confirmar con el profesor que se permite**: todas las redes son MLP, pero la predicción es la media de varias.
+
+La M2 media de las 25 redes se estabiliza a partir de la época ~130 (0,290 en la 130 y 0,289 en la 200), así que parar antes no aportaría nada.
+
+## Archivos
+
+- `competicion.py`: datos, repartos, modelo, augmentation, entrenamiento, rondas, modelo final y predicción.
+- `resultados/ronda_X.csv`: una fila por entrenamiento (configuración, reparto, semilla, accuracy, top-3, M1, M2, mejor época).
+- No se suben los datos (`*.npz`) ni las curvas y probabilidades por entrenamiento: el script las regenera.
