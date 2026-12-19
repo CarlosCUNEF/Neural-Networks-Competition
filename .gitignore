@@ -1,0 +1,11 @@
+# datos de la competición (no se publican)
+*.npz
+# material del curso y documentos internos
+*.pdf
+*.docx
+# salidas voluminosas que el script regenera
+resultados/curvas/
+resultados/probs/
+resultados/log_rondas.txt
+modelos/
+__pycache__/
