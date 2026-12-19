@@ -54,30 +54,92 @@ python competicion.py --predecir modelos/*.pt --X_test X_test.npz --grupo N
 
 **¿Hold-out o validación cruzada?** En la ronda A se compararon los dos protocolos. Ordenan las técnicas casi igual: correlación de Spearman de ΔM2 = 0,93, con el mismo signo en 23 de 25 casos. Pero discrepan cuando la diferencia es pequeña. Por ejemplo, `sin_residual_lr0.1` mejora en hold-out (−0,010) y empeora en validación cruzada (+0,046). Por eso a partir de la ronda D se usa validación cruzada con 2 semillas.
 
-## Resumen de lo probado
+## Resumen del trabajo
 
-| Técnica | Resultado | Ronda |
+Se partió del modelo del diario del grupo, se reimplementó desde cero en `competicion.py` y se probaron técnicas en 11 rondas (unos 1.400 entrenamientos). Lo único que se incorpora es más data augmentation geométrico: giros y zoom aleatorios.
+
+En validación cruzada (5 partes × 2 semillas, 4 fotos por persona para entrenar), frente al modelo del diario:
+
+| | M2 | Accuracy | M1 |
+|---|---|---|---|
+| Modelo del diario | 0,363 | 89,2 % | 0,913 |
+| **Modelo actual** | **0,278** | **91,0 %** | **0,930** |
+
+El modelo actual mejora la M2 en las 10 combinaciones de parte y semilla (ronda E).
+
+### Qué se ha hecho
+
+- **Reproducción del diario (ronda R).** Con sus mismas 6 divisiones y la semilla 42, este código da M2 0,239, accuracy 93,3 % y M1 0,947. El diario daba 0,234, 93,8 % y 0,950.
+- **Test interno.** Se aparta 1 foto por persona (40 fotos) que no usa ningún experimento. Se reserva para medir una sola vez el modelo final.
+- **Protocolo (ronda A).** Hold-out (1 reparto × 3 semillas) y validación cruzada (5 partes) ordenan las técnicas casi igual: Spearman de ΔM2 = 0,93 y el mismo signo en 23 de 25 casos. Pero discrepan en las diferencias pequeñas: `sin_residual_lr0.1` da −0,010 en hold-out y +0,046 en validación cruzada. Desde la ronda D se usan 5 partes × 2 semillas.
+- **Curva de aprendizaje (ronda C).**
+
+  | Fotos por persona para entrenar | Accuracy | M2 |
+  |---|---|---|
+  | 2 | 75,5 % | 0,879 |
+  | 3 | 84,0 % | 0,576 |
+  | 4 | 88,0 % | 0,369 |
+
+  El modelo final se entrena con las 6 fotos de cada persona.
+- **Análisis de errores.** 16 de las 200 fotos de desarrollo se fallan en al menos 4 de cada 5 entrenamientos y aportan el 72 % de la M2. La probabilidad mediana de la clase correcta es 0,991 en las fotos acertadas y 0,134 en las falladas. Son fotos con la cabeza girada fuera del plano de la imagen, con una iluminación muy distinta o de personas muy parecidas: 27 y 36 se confunden en los dos sentidos.
+- **Modelos guardados.** Los candidatos 128 × 4 y 256 × 4, con giros ±7° y zoom ±10 %, se entrenan con las 240 fotos, 5 semillas de cada uno (`--final`). La predicción (`--predecir`) se probó con un test de mentira de 160 fotos: matriz 160 × 40, filas que suman 1, mínimo 1e-6 y el 100 % de acierto en fotos de entrenamiento.
+
+### Qué se introduce
+
+| Pieza | Valor | Evidencia |
 |---|---|---|
-| **Giros aleatorios (±5-10°) + zoom (±10 %)** | **Mejora clara**: M2 0,363 → 0,278, gana en 10/10 | D, E |
-| Giros más grandes (±15°, ±20°) | Empeoran | F |
-| Copias fijas giradas (augmentation offline) | Peor que el giro aleatorio en cada batch | F |
-| Ruido gaussiano en los píxeles | No cambia nada | D |
-| Cutout (8, 12, 16, 24 px) | No cambia nada o empeora | A, D |
-| Mixup, CutMix | Empeoran | A, D |
-| Label smoothing (0,02-0,2), solo o con augmentation | Empeora: baja la confianza en las fotos que acierta | A, D |
-| Dropout (0,1-0,3) | Empata o empeora | A, G |
-| Weight decay (1e-4 a 5e-3) | No cambia nada | A, B, G |
-| Local Response Normalization | Con alpha por defecto no actúa; con alpha 1-5 empeora | A, B |
-| lr 0,1 → 0,01 → 0,001 (con y sin calentamiento) | Diverge (NaN) por la proyección residual de la primera capa | A, B |
-| Calentamiento + cosine con lr 0,01 | Empata | A |
-| Preentrenamiento supervisado por capas | Empeora | A |
-| Quitar residuales / quitar la proyección | Empeora | B |
-| PCA (50-150 componentes) | Empeora | C |
-| Estandarización por píxel | Empeora | C |
-| Arquitecturas (64 a 1024 de ancho, 2 a 6 capas), ReLU, tanh | Empatan o empeoran; 256 × 4 tiene algo más de accuracy | G |
-| Estirar, brillo, contraste, dropout en la entrada | Empatan o empeoran | J |
-| Espejo horizontal (0,1-0,5), primera capa más ancha | Empatan o empeoran en M2; el espejo sube algo la accuracy | K |
-| Media de 5 redes con distinta semilla | Mejora algo la M2 (0,289 → 0,274); pendiente de que el profesor la permita | C, I |
+| **Giros aleatorios** | hasta ±7° en cada batch | Ronda E: con zoom ±10 %, M2 0,363 → 0,278 (gana 10/10). Solos, ±5°: −0,047 (10/10, ronda D) |
+| **Zoom aleatorio** | hasta ±10 % en cada batch | Ronda D: solo, −0,051 (10/10) |
+| Desplazamiento | hasta 3 px (ya estaba) | Con giros y zoom, 2 px da 0,322 y 4 px +0,023 |
+| Resto | igual que en el diario | Rondas G y H: ninguna alternativa mejora |
+
+### Qué se descarta
+
+ΔM2 es el cambio de M2 respecto a la referencia de cada ronda (positivo = peor), y entre paréntesis está en cuántos pares reparto-semilla mejora. Referencias:
+- rondas A-C: modelo del diario con 1 semilla, M2 0,369;
+- rondas D-E: modelo del diario con 2 semillas, M2 0,363;
+- rondas F-K: modelo actual, M2 0,278.
+
+| Técnica | Resultado (ΔM2) | Ronda |
+|---|---|---|
+| Label smoothing | 0,05: +0,174 (0/5); 0,1: +0,320; 0,2: +0,543; 0,02: +0,064 (0/10) | A, D |
+| Label smoothing con augmentation | giros + zoom + ruido + cutout: 0,323 → 0,369 (0,02) y 0,468 (0,05); giros ±5° + zoom ±5 %: 0,301 → 0,459 (0,05) | D |
+| Mixup | 0,2: +0,120 (0/5); 0,4: +0,158; con augmentation: 0,323 → 0,421 | A, D |
+| CutMix | +0,297 (0/5), accuracy 82,5 % frente a 88,0 %; mixup + CutMix: +0,251 | A |
+| Cutout | 16 px: +0,097; 24 px: +0,322; 8 px al 30 %: 0,000; 8 px al 50 %: +0,001; 12 px al 30 %: +0,018 | A, D |
+| Ruido gaussiano | σ 0,02: +0,001 (4/10); σ 0,05: +0,002 | D |
+| Copias fijas giradas (±2°, ±5°, ±10°) | +0,050 (2/10); con el doble de entrenamiento: +0,044; con cutout (14 copias): +0,108; con giros y zoom aleatorios: +0,022 | F |
+| Giros más grandes | ±15°: +0,018; ±20°: +0,061 (1/10) | F |
+| Zoom ±15 % | 0,295 frente a 0,286 con ±10 % (giros ±5°) | E |
+| Brillo | ±5 %: +0,020 (1/10); ±10 %: +0,027 | J |
+| Contraste | ±10 %: +0,016 (1/10); ±20 %: +0,023 | J |
+| Estirar ancho/alto | ±5 %: +0,003 (5/10); ±10 %: +0,010 | J |
+| Espejo horizontal | 0,1: +0,008 (accuracy 91,8 %); 0,2: +0,019; 0,5: +0,059; 256 × 4 con 0,2: +0,015 (accuracy 92,7 %, M1 0,944) | K |
+| Dropout | 0,1: −0,005 (3/5); 0,3: +0,016; 256 × 4 con 0,1 / 0,2: +0,006 / +0,011; 512 × 4 con 0,2: +0,029 | A, G |
+| Dropout en la entrada | 0,1: +0,007; 0,2: +0,016 | J |
+| Weight decay | 1e-4: 0,000; 5e-4: −0,001; 1e-3: −0,002; 5e-3: +0,001 | A, B |
+| Local Response Normalization | alpha por defecto (1e-4): 0,000, cambia las activaciones un 0,002 %; alpha 1: +0,012; alpha 5: +0,061 | A, B |
+| lr 0,1 → 0,01 → 0,001 | NaN en todas las divisiones, con y sin calentamiento; sin residuales: +0,046; sin la proyección residual: +0,315 | A, B |
+| Calentamiento + cosine | −0,007 (4/5) en A; −0,002 (6/10) en H | A, H |
+| Otras épocas de bajada del lr (120 y 170) | +0,001 | H |
+| Batch 16 / 64 | +0,778 (inestable) / +0,018 | H |
+| lr 0,005 / 0,02 | +0,021 / la M2 explota en algunas divisiones | H |
+| Momentum 0,95 | +0,312 | H |
+| 300 épocas | +0,010; la curva media de M2 está plana desde la época ~130 | G, I |
+| Preentrenamiento supervisado por capas | +0,037 (1/5) | A |
+| PCA | 50 componentes: +0,075; 100: +0,193; 150: +0,220; 100 sin blanqueo: +0,140 | C |
+| Estandarización por píxel | +0,249 (0/5) | C |
+| Quitar residuales / la proyección | +0,474 / +0,081 | B |
+| Anchura y profundidad | 64 × 4: +0,017; 256 × 4: +0,006; 512 × 4: +0,021; 128 × 3: +0,015; 128 × 6: +0,005; 256 × 3: +0,008; 512 × 2: +0,006; 1024-512-256: +0,019 | G |
+| Primera capa más ancha | 256-128-128-128: −0,007 (4/10); 512-128-128-128: +0,013; 1024-128-128-128: +0,004; 512-256-256-256: +0,003 | K |
+| Activación | ReLU: +0,013; tanh: +0,046 | G |
+
+### Pendiente
+
+- **Media de 5 redes con distinta semilla** (ronda I). Baja la M2 de 0,289 a 0,274 con 128 × 4 (mejora en las 5 partes) y de 0,291 a 0,275 con 256 × 4; mezclando 5 + 5 redes, 0,272. Falta confirmar con el profesor que se permite.
+- **Zoom.** No aparece en las prácticas: hay que confirmarlo con el profesor. Los giros sí están (`RandomRotation`, assessment *DeeperIntoPytorch*).
+- **128 × 4 frente a 256 × 4.** Empatan en M2 (0,278 frente a 0,284; 5/10). 256 × 4 tiene algo más de accuracy (91,8 % frente a 91,0 %).
+- **Test interno.** Medir una sola vez el modelo elegido en las 40 fotos reservadas.
 
 ## Rondas
 
