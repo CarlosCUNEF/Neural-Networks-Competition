@@ -1,6 +1,13 @@
-# datos de la competición (no se publican)
+# El repo vive en "Desktop/Neural Networks", junto a material del curso que no se sube
+Competicion/
+Claude outputs/
+*.ipynb
+*.zip
+mnist.pkl/
+*.pkl
+*.gz
+# datos de la competición y documentos
 *.npz
-# material del curso y documentos internos
 *.pdf
 *.docx
 # salidas voluminosas que el script regenera
@@ -9,3 +16,4 @@ resultados/probs/
 resultados/log_rondas.txt
 modelos/
 __pycache__/
+repo/
