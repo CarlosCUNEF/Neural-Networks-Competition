@@ -158,6 +158,42 @@ El modelo actual mejora la M2 en las 10 combinaciones de parte y semilla (ronda 
 - **128 × 4 frente a 256 × 4.** Empatan en M2; 256 × 4 tiene algo más de accuracy.
 - **Test interno.** Medir una sola vez el modelo elegido en las 40 fotos reservadas.
 
+## Validación con 5 fotos por persona
+
+Experimentos hechos aparte con otro protocolo, más cercano al modelo final, que entrena con las 6 fotos de cada persona. Los datos están en [`validacion_5_fotos/`](validacion_5_fotos/): `resumen.csv` (qué se probó y qué se decidió en cada experimento), `modelos.csv` (los 3.018 modelos entrenados, uno por fila) y `errores_por_foto.csv`. Las cifras no se pueden comparar con las del resto del README, que entrena con 4 fotos por persona.
+
+**Protocolo.** Validación cruzada de 6 partes de 40 fotos, con 1 foto por persona en cada parte; se entrena con las otras 200 (5 por persona). Los primeros experimentos usan un reparto y la semilla 42; los últimos, 3 repartos × 2 semillas (36 modelos por configuración). En estos, un cambio se acepta si mejora la M2 de la referencia en al menos 5 de las 6 combinaciones de reparto y semilla y en 2 de cada 3 divisiones, y después se confirma con repartos que no se usaron para elegir. Las cifras son de la última época.
+
+**Qué se introdujo**, en el orden en que se decidió:
+
+| Cambio | Evidencia (M2) |
+|---|---|
+| 128 × 4 con batch norm y residuales; 200 épocas con lr × 0,1 en 100 y 160 | 0,317 → 0,302, igual o mejor en las 6 divisiones |
+| Desplazamiento aleatorio de hasta 3 px | 0,302 → 0,281, mejor en 5 de 6 divisiones |
+| Sigmoid en vez de ReLU (con desplazamiento) | en 3 repartos, 0,298 → 0,240 |
+| 256 × 4 | 0,240 → 0,229 (13 de 18); confirmado con repartos nuevos: empata en M2 (0,225 frente a 0,222) y mejora accuracy (94,4 % frente a 93,5 %) y M1 (0,953 frente a 0,948) |
+| Desplazamiento de hasta 2 px en vertical y 3 en horizontal | 0,229 → 0,217 (13 de 18); confirmado: 0,226 → 0,216, mejor en 4 de 4 |
+| Giros de hasta ±5° + zoom de hasta ±5 % | 0,224 → 0,209 (4 de 6, 25 de 36); confirmado: 0,230 → 0,200, mejor en 4 de 4 y en 19 de 24 divisiones |
+
+Modelo resultante, medido con repartos no usados para elegir: **M2 0,200, accuracy 94,1 %, M1 0,952**.
+
+**Qué se descartó** (detalle en `resumen.csv`). Coincide con lo de arriba en label smoothing, mixup, CutMix, cutout, dropout, weight decay, batch, PCA y estandarización por píxel. Además:
+- normalización por imagen: 0,45 frente a 0,30 con cualquier lr;
+- Adam y RMSprop: el mejor, Adam con lr 0,001, 0,343 frente a 0,302;
+- preentrenamiento con un denoising autoencoder sobre 13.233 caras de LFW y fine tuning: peor en las 6 combinaciones (0,243-0,257 frente a 0,224);
+- desplazamiento de 3 px frente a (2, 3), los dos con giros y zoom: peor en las 4 combinaciones (0,227 frente a 0,200);
+- giros ±7° + zoom ±10 %: 0,218 frente a 0,224, solo mejor en 2 de 6;
+- zoom solo hacia dentro (0,272 frente a 0,209), foto lavada, franja gris sobre los ojos y desplazamiento sin dar la vuelta (relleno con el borde o con reflejo): empatan o empeoran.
+
+**Fotos difíciles.** Con el modelo anterior (2 repartos × 2 semillas, así que cada foto se valida 4 veces), 8 de las 240 fotos fallan las 4 veces y suman el 56 % de la M2: sin ellas bajaría de 0,221 a 0,101. Las causas, vistas a ojo:
+- gafas distintas a las otras fotos de la persona (fotos 62, 39 y 217);
+- luz y encuadre: foto lavada (133) y más cerca de lo normal (96), las dos que más pesan;
+- personas parecidas: 36 y 27 se confunden en los dos sentidos, como en el análisis de errores de arriba.
+
+La figura [`errores_8_fotos.png`](validacion_5_fotos/errores_8_fotos.png) muestra cada foto junto a las otras de su persona y a las de la persona con la que se confunde. Las técnicas de aumento pensadas para estas causas no mejoran el modelo.
+
+**Propuesta para el modelo del grupo (a decidir).** Con 5 fotos por persona, el aumento geométrico ayuda menos que con 4 (M2 −0,085 con 4 fotos; entre −0,008 y −0,030 con 5), y lo que mejor funciona es más suave que lo del modelo actual: desplazamiento (2, 3) en vez de 3 px y giros ±5° + zoom ±5 % en vez de ±7° + ±10 %. También 256 × 4 en vez de 128 × 4, por accuracy y M1.
+
 ## Rondas
 
 ### Ronda R: reproducción del diario

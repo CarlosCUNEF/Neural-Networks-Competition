@@ -1,0 +1,34 @@
+﻿experimento;modelos;que_se_probo;resultado;M2_modelo_elegido
+Arquitectura (sin aumento, ReLU);36;6 candidatas de la fase 1;128 × 4 (BN + residual);0,317
+Activación;18;ReLU, Tanh, Sigmoid;ReLU (empate);0,317
+lr y momentum;36;lr 0,001 / 0,01 / 0,1 × momentum 0 / 0,9;lr 0,01 · momentum 0,9 (claro);0,317
+Batch size;30;8, 16, 32, 50, 100;32;0,317
+Dropout;30;0, 0,1, 0,2, 0,3, 0,5;0 (el dropout empeora);0,317
+Épocas y scheduler;48;100 / 200 × con / sin scheduler, ReLU y Sigmoid;200 épocas + scheduler;0,302
+Normalización por imagen;36;por imagen × ReLU / Sigmoid × lr 0,005 / 0,01 / 0,02;ninguna: se queda / 255 (mejor normalizada: 0,450);0,302
+Normalización por imagen sin batch norm;12;la mejor normalizada, sin batch normalization;con BN (sin BN: 0,481-0,564);0,302
+Normalización por imagen con lr bajo;24;por imagen × ReLU / Sigmoid × lr 0,001 / 0,002;ninguna: se queda / 255 (mejor normalizada: 0,449);0,302
+Optimizador (Adam, RMSprop);36;Adam / RMSprop × lr 0,0005 / 0,001 / 0,002;"SGD (empate; mejor Adam lr 0,001: 0,343)";0,302
+Arquitectura y activación con 200 épocas;36;128 × 4, 1024-512-256, 512-512 × ReLU / Sigmoid, 200 épocas + scheduler;"128 × 4 ReLU (empate; 1024-512-256: 0,326)";0,302
+Data augmentation (espejo, desplazamiento, brillo);24;espejo, desplazamiento, brillo y las tres juntas;desplazamiento de hasta 3 píxeles (mejor en 5 de 6);0,281
+Cuánto desplazar;12;hasta 2 y hasta 5 píxeles (3 ya probado);"3 píxeles (empate con 2: 0,259; 5 empeora: 0,450)";0,281
+Desplazamiento con varias redes y activaciones;24;128 × 4 y 1024-512-256 × ReLU / Sigmoid, con desplazamiento;128 × 4 Sigmoid (mejor en 4 de 6);0,234
+Desplazamiento en otros repartos (ReLU);36;sin aumento / desplazamiento 2 y 3 con random_state 1 y 2 (ReLU);el desplazamiento gana en los 3 repartos (media 0,298 frente a 0,372);—
+Desplazamiento en otros repartos (Sigmoid);36;sin aumento / desplazamiento 2 y 3 con random_state 1 y 2 (Sigmoid);Sigmoid + desplazamiento 3 (media de 3 repartos 0,240 frente a 0,298 de ReLU);0,240
+Giros ±10°;36;giros de ± 10°, solos y con desplazamiento, 3 repartos;solo desplazamiento (con giros: 0,254, empate);0,240
+Duración y scheduler;54;200 sin scheduler, 120 con [60, 96], 150 con [75, 120], 3 repartos;"200 épocas con scheduler (150: 0,243, empate; 120 y sin scheduler: 0,251)";0,240
+Learning rate;72;lr 0,005 / 0,0075 / 0,015 / 0,02 con el modelo elegido, 3 repartos;"lr 0,01 (0,0075: 0,242, empate; 0,015 inestable; 0,02 explota)";0,240
+Arquitectura con Sigmoid y desplazamiento;72;256 × 4, 512 × 4, 128 × 3, 128 × 6 con el modelo elegido, 3 repartos;256 × 4 (mejor en los 3 repartos y en 13 de 18);0,229
+Confirmación 256 × 4 frente a 128 × 4;48;256 × 4 frente a 128 × 4 con los repartos 3 y 4 y semillas 42 y 0;"empate en M2 (0,225 frente a 0,222); 256 × 4 mejor en accuracy y M1";0,222
+Desplazamiento por ejes;72;(vertical, horizontal) = (3, 0), (0, 3), (3, 2), (2, 3) con 256 × 4, 3 repartos;(2, 3) (mejor en los 3 repartos y en 13 de 18);0,217
+Desplazamiento por ejes (afinar);54;(1, 3), (2, 4), (1, 4) con 256 × 4, 3 repartos;"sigue (2, 3); los vecinos empatan con (3, 3) (0,228-0,230)";0,217
+Confirmación del desplazamiento (2, 3);48;(2, 3) frente a (3, 3) con los repartos 5 y 6 y semillas 42 y 0;"(2, 3): mejor en las 4 combinaciones (0,216 frente a 0,226), 14 de 24 divisiones; se adopta";0,216
+Weight decay, preprocesado por píxel y activaciones por capa;432;"weight decay, centrado y estandarización por píxel, activaciones por capa; 2 semillas, 432 modelos";nada pasa el criterio (weight decay 1e-3: 0,230 frente a 0,233);0,216
+Weight decay fuerte;180;weight decay 1e-3, 3e-3, 1e-2 y 3e-2 con (2, 3), 2 semillas, 180 modelos;"sin weight decay (1e-3 empata, 0,224; 1e-2 y 3e-2 empeoran: 0,287 y 0,448)";0,216
+Label smoothing, mixup, cutmix, cutout, zoom y contraste;432;label smoothing, mixup, cutmix, cutout, zoom y contraste, 2 semillas, 432 modelos;"nada pasa; zoom ±5 % empata (0,220 frente a 0,224, 3 de 6); suavizar la confianza empeora mucho";0,216
+Preentrenamiento con LFW (denoising autoencoder);144;denoising autoencoder con 13.233 caras de LFW (1 o 4 capas, máscara o gaussiano) y fine tuning, 2 semillas, 144 modelos;sin preentrenar (las tres empeoran en 6 de 6: 0,243-0,257 frente a 0,224);0,216
+Revisión de batch, Adam y dropout con el modelo actual;180;batch 16 y 64, Adam lr 0,001, dropout 0,1 con el modelo actual, 2 semillas, 180 modelos;se mantienen batch 32, SGD y sin dropout (mejor alternativa: dropout 0,1, 0,234);0,216
+Giros y zoom del modelo del repo;96;"giros 7° + zoom 10 % con (2, 3) y con 3 px, y el modelo del repo (128 × 4); repartos 7 y 8, 2 semillas, 96 modelos";"nada pasa; giros + zoom con (2, 3) empata (0,200 frente a 0,208, 2 de 4) con algo más de M1; 3 px empeora";0,216
+Intensidad de giros y zoom;324;"giros 3° / 5° / 7°, zoom 5 %, giros 5° + zoom 5 %, giros 7° + zoom 10 % (256 × 4) y 128 × 4 con y sin giros + zoom; repartos 0-2, 2 semillas, 324 modelos";"nada pasa; giros 5° + zoom 5 % la más cercana (0,209 frente a 0,224; 4 de 6, 25 de 36; M1 mejor en 6 de 6)";0,216
+Confirmación de giros ±5° + zoom ±5 %;48;giros 5° + zoom 5 % frente a la referencia con los repartos 9 y 10, 2 semillas, 48 modelos;"giros 5° + zoom 5 %: mejor en las 4 combinaciones (0,200 frente a 0,230), 19 de 24 divisiones; se adopta";0,200
+Técnicas contra las fotos difíciles;252;"foto lavada 0,2 / 0,3 al 20 %, relleno del desplazamiento (borde, reflejo), zoom solo hacia dentro 10 %, cutout de 30 × 4 en los ojos; repartos 0-2, 2 semillas, 252 modelos";"nada pasa; foto lavada 0,2 empata (0,201 frente a 0,209; 4 de 6, 20 de 36); zoom solo hacia dentro empeora (0,272)";0,200
