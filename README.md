@@ -190,7 +190,7 @@ Modelo resultante, medido con repartos no usados para elegir: **M2 0,200, accura
 - luz y encuadre: foto lavada (133) y más cerca de lo normal (96), las dos que más pesan;
 - personas parecidas: 36 y 27 se confunden en los dos sentidos, como en el análisis de errores de arriba.
 
-La figura [`errores_8_fotos.png`](validacion_5_fotos/errores_8_fotos.png) muestra cada foto junto a las otras de su persona y a las de la persona con la que se confunde. Las técnicas de aumento pensadas para estas causas no mejoran el modelo.
+Las técnicas de aumento pensadas para estas causas no mejoran el modelo.
 
 **Propuesta para el modelo del grupo (a decidir).** Con 5 fotos por persona, el aumento geométrico ayuda menos que con 4 (M2 −0,085 con 4 fotos; entre −0,008 y −0,030 con 5), y lo que mejor funciona es más suave que lo del modelo actual: desplazamiento (2, 3) en vez de 3 px y giros ±5° + zoom ±5 % en vez de ±7° + ±10 %. También 256 × 4 en vez de 128 × 4, por accuracy y M1.
 
